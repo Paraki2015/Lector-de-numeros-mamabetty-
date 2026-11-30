@@ -1,0 +1,1146 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Lector de tickets B &amp; L</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<style>
+/* Layout: una sola columna estrecha pensada para el móvil. Arriba, la cinta métrica y el botón de foto;
+   debajo, el resultado con el teléfono grande y editable; al final, los números que se ignoran. */
+:root {
+  --bg: #F3F4F6;
+  --surface: #FFFFFF;
+  --ink: #14171F;
+  --ink-2: #566071;
+  --line: #D9DDE4;
+  --accent: #B0206C;          /* cabeza de alfiler */
+  --accent-ink: #FFFFFF;
+  --accent-soft: #F8E4EF;
+  --ok: #136B3A;
+  --ok-soft: #DCF2E4;
+  --warn: #7A4F00;
+  --warn-soft: #FBEBC8;
+  --bad: #A8231B;
+  --bad-soft: #FBE1DE;
+  --tape: #E8C34A;            /* cinta métrica */
+  --tape-ink: #3B300C;
+  --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-num: 'Space Grotesk', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F1217; --surface: #171B22; --ink: #ECEFF4; --ink-2: #9BA5B5; --line: #2B323D;
+    --accent: #F07AB4; --accent-ink: #1B0A13; --accent-soft: #3A1B2C;
+    --ok: #6FD39A; --ok-soft: #14301F; --warn: #F0C26B; --warn-soft: #352A0F; --bad: #FF8F85; --bad-soft: #3A1816;
+    --tape: #C9A43A; --tape-ink: #1E1805;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0F1217; --surface: #171B22; --ink: #ECEFF4; --ink-2: #9BA5B5; --line: #2B323D;
+  --accent: #F07AB4; --accent-ink: #1B0A13; --accent-soft: #3A1B2C;
+  --ok: #6FD39A; --ok-soft: #14301F; --warn: #F0C26B; --warn-soft: #352A0F; --bad: #FF8F85; --bad-soft: #3A1816;
+  --tape: #C9A43A; --tape-ink: #1E1805;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 16px; line-height: 1.45; }
+.app {
+  max-width: 560px; margin: 0 auto; display: grid; gap: 16px;
+  padding-block: 20px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.vh { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip: rect(0 0 0 0); pointer-events: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* cabecera */
+.head { display: grid; gap: 6px; }
+.tape {
+  height: 18px; border-radius: 3px; margin-bottom: 10px;
+  background:
+    linear-gradient(90deg, var(--tape-ink) 0 1px, transparent 1px) 0 100% / 10px 7px repeat-x,
+    linear-gradient(90deg, var(--tape-ink) 0 2px, transparent 2px) 0 100% / 50px 12px repeat-x,
+    var(--tape);
+}
+.eyebrow { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+h1 { margin: 0; font-family: var(--font-num); font-weight: 600; font-size: clamp(28px, 8vw, 36px); line-height: 1.1; letter-spacing: -.01em; text-wrap: balance; }
+
+/* tarjetas y botones */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 0 18px;
+  border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink);
+  font: 600 16px/1 var(--font-ui); text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.btn svg { width: 22px; height: 22px; flex: none; }
+.btn:hover { border-color: var(--ink-2); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn-primary:hover { border-color: var(--accent); filter: brightness(1.06); }
+.btn-big { min-height: 60px; font-size: 18px; width: 100%; }
+.btn[aria-disabled="true"], .btn:disabled { opacity: .45; pointer-events: none; }
+
+.capture { display: grid; gap: 12px; }
+.capture .row { display: grid; gap: 10px; }
+.capture.drag { outline: 3px dashed var(--accent); outline-offset: 3px; }
+.hint { margin: 0; color: var(--ink-2); font-size: 14px; }
+.engine { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex: none; }
+.engine[data-s="ready"] .dot { background: var(--ok); }
+.engine[data-s="error"] .dot { background: var(--bad); }
+.engine[data-s="loading"] .dot { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+.engine button { all: unset; cursor: pointer; text-decoration: underline; color: var(--accent); }
+.engine-detail { margin: 8px 0 0; font-size: 12px; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; user-select: text; }
+
+/* resultado */
+.result { display: grid; gap: 14px; }
+.sep { border: 0; border-top: 2px dotted var(--line); margin: 0; }
+
+.idle { display: grid; gap: 14px; }
+.mock { font: 500 14px/1.2 var(--font-ui); display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; padding: 4px 14px; background: var(--bg); }
+.mock-row { display: grid; grid-template-columns: 5.5rem 1fr auto; align-items: baseline; gap: 10px; padding: 11px 0; border-top: 2px dotted var(--line); }
+.mock-row:first-child { border-top: 0; }
+.mock-row span { color: var(--ink-2); }
+.mock-row b { font-family: var(--font-num); font-weight: 500; font-size: 17px; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.mock-row i { font-style: normal; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 99px; background: var(--line); color: var(--ink-2); white-space: nowrap; }
+.mock-row i:empty { visibility: hidden; }
+.mock-row.skip b { text-decoration: line-through; color: var(--ink-2); }
+.mock-row.hit b { color: var(--accent); }
+.mock-row.hit i { background: var(--accent-soft); color: var(--accent); }
+.idle p { margin: 0; color: var(--ink-2); }
+.idle .link { all: unset; cursor: pointer; color: var(--accent); text-decoration: underline; font-size: 14px; width: fit-content; }
+
+.photo { position: relative; border-radius: 10px; overflow: hidden; background: #000; max-height: 300px; }
+.photo img { display: block; width: 100%; max-height: 300px; object-fit: contain; }
+.scanline { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--accent); box-shadow: 0 0 18px 4px var(--accent); animation: scan 2.2s ease-in-out infinite alternate; }
+@keyframes scan { from { top: 0; } to { top: calc(100% - 3px); } }
+.bar { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s ease; }
+.busy-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.busy-row p { margin: 0; }
+.link-btn { all: unset; cursor: pointer; color: var(--accent); text-decoration: underline; font-size: 14px; }
+
+.crop-wrap { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+.crop-wrap canvas { display: block; width: 100%; height: auto; }
+.crop-cap { margin: -6px 0 0; font-size: 12px; color: var(--ink-2); }
+.field { display: grid; gap: 6px; }
+.field label { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.num {
+  width: 100%; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 14px; background: var(--bg); color: var(--ink);
+  font-family: var(--font-num); font-weight: 600; font-size: clamp(30px, 10vw, 42px); letter-spacing: .03em; font-variant-numeric: tabular-nums;
+}
+.num::placeholder { color: var(--ink-2); opacity: .5; }
+.badge { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; padding: 3px 9px; border-radius: 99px; }
+.badge.ok { background: var(--ok-soft); color: var(--ok); }
+.badge.check { background: var(--warn-soft); color: var(--warn); }
+.badge.none { background: var(--bad-soft); color: var(--bad); }
+.actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.actions .btn-primary { grid-column: 1 / -1; }
+.actions .btn { padding: 0 10px; font-size: 15px; }
+.note { margin: 0; font-size: 14px; color: var(--ink-2); }
+.note b { color: var(--ink); font-weight: 600; }
+.note.warn { color: var(--warn); }
+.note:empty { display: none; }
+.others { display: grid; gap: 8px; }
+.others h3 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid var(--line); border-radius: 99px; padding: 6px 8px 6px 14px; font-family: var(--font-num); font-weight: 500; font-size: 16px; font-variant-numeric: tabular-nums; background: var(--surface); }
+.chip button { all: unset; cursor: pointer; font: 600 13px/1 var(--font-ui); color: var(--accent); padding: 6px 8px; border-radius: 99px; }
+.chip button:hover { background: var(--accent-soft); }
+.chip.fixed { padding-right: 14px; color: var(--ink-2); }
+.chip small { font: 600 11px/1 var(--font-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+.errbox { display: grid; gap: 10px; }
+.errbox h2 { margin: 0; font-size: 18px; }
+.errbox p { margin: 0; color: var(--ink-2); }
+
+/* lista para enviar */
+.list { display: grid; gap: 14px; }
+.list h2 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.list h2 small { font: 600 13px/1 var(--font-ui); padding: 4px 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+.list h2 small:empty { display: none; }
+.rows { list-style: none; margin: 0; padding: 0; display: grid; }
+.rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 12px 0; border-top: 2px dotted var(--line); }
+.rows li:first-child { border-top: 0; }
+.rtop, .rbtns { display: flex; align-items: center; gap: 10px; }
+.rnum { font-family: var(--font-num); font-weight: 600; font-size: 21px; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.state { all: unset; cursor: pointer; font: 600 12px/1 var(--font-ui); padding: 5px 10px; border-radius: 99px; background: var(--line); color: var(--ink-2); }
+.state.sent { background: var(--ok-soft); color: var(--ok); }
+.rows .btn { min-height: 42px; padding: 0 14px; font-size: 14px; }
+.list-foot { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.state:focus-visible, .link-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+pre.msg { max-height: none; }
+
+details.tech summary, details.settings summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--ink-2); }
+details.settings summary { font-size: 16px; color: var(--ink); }
+details.settings[open] summary { margin-bottom: 12px; }
+details.settings { display: block; }
+.settings-body { display: grid; gap: 12px; }
+.settings-body p { margin: 0; font-size: 14px; color: var(--ink-2); }
+.inline { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.inline input { min-width: 0; border: 1.5px solid var(--line); border-radius: 12px; padding: 0 14px; min-height: 48px; background: var(--bg); color: var(--ink); font: 500 17px var(--font-num); font-variant-numeric: tabular-nums; }
+pre.techtext { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; color: var(--ink-2); }
+
+.camera { position: fixed; inset: 0; z-index: 30; background: #000; display: grid; grid-template-rows: 1fr auto; color: #fff; }
+.camera video { width: 100%; height: 100%; object-fit: contain; background: #000; min-height: 0; }
+.cam-top { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px)); background: linear-gradient(#000a, transparent); }
+.cam-top span { font-weight: 600; font-size: 16px; }
+.cam-top .btn { min-height: 42px; background: #fff; color: #14171F; border-color: #fff; }
+.cam-bar { display: flex; justify-content: center; padding: 18px 16px calc(22px + env(safe-area-inset-bottom, 0px)); background: #000; }
+.shutter { width: 76px; height: 76px; border-radius: 50%; border: 5px solid #fff; background: #fff; box-shadow: inset 0 0 0 5px #000; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.shutter:active { transform: scale(.93); }
+.cam-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
+.cam-flash.on { opacity: .55; transition: none; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 11px 18px; border-radius: 99px; font-size: 14px; font-weight: 500; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: calc(100vw - 32px); z-index: 20; }
+.toast.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .scanline, .dot { animation: none !important; } .bar i { transition: none; } }
+</style>
+
+</head>
+<body>
+<main class="app">
+  <header class="head">
+    <div class="tape" aria-hidden="true"></div>
+    <p class="eyebrow">Arreglos B &amp; L</p>
+    <h1>Lector de teléfonos</h1>
+  </header>
+
+  <section class="card capture" id="capture" aria-label="Foto del ticket">
+    <div class="row">
+      <button type="button" class="btn btn-primary btn-big" id="cam-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.6-2.4h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg>
+        Hacer fotos de los tickets
+      </button>
+      <button type="button" class="btn" id="pick-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-8 8"/></svg>
+        Elegir fotos de la galería
+      </button>
+    </div>
+    <input class="vh" id="cam" type="file" accept="image/*" capture="environment" tabindex="-1">
+    <input class="vh" id="pick" type="file" accept="image/*" multiple tabindex="-1">
+    <p class="hint">Sujeta el móvil en vertical, con el ticket recto y bien iluminado. La cámara se queda abierta: haz todas las fotos seguidas, revisa los números después y envía los mensajes desde la lista.</p>
+    <p class="engine" id="engine" data-s="loading" role="status"><span class="dot"></span><span id="engine-text">Preparando el lector…</span></p>
+    <p class="engine-detail" id="engine-detail" hidden></p>
+  </section>
+
+  <section class="card result" id="result" aria-live="polite" aria-label="Resultado">
+    <!-- Estado inicial -->
+    <div class="idle" id="v-idle">
+      <div class="mock" aria-hidden="true">
+        <div class="mock-row"><span>Tienda</span><b>ARREGLOS B &amp; L</b><i></i></div>
+        <div class="mock-row skip"><span>Teléfono</span><b>639 927 827</b><i>se ignora</i></div>
+        <div class="mock-row hit"><span>Teléfono:</span><b>6•• ••• •••</b><i>cliente</i></div>
+      </div>
+      <p>Haz una foto al ticket y aquí aparecerá el teléfono del cliente. El de la tienda no se tiene en cuenta.</p>
+      <button type="button" class="link" id="selftest">Probar con un ticket de ejemplo</button>
+    </div>
+
+    <!-- Leyendo -->
+    <div id="v-busy" hidden>
+      <div class="photo"><img id="preview" alt="Foto del ticket que se está leyendo"><span class="scanline" aria-hidden="true"></span></div>
+      <div class="bar" role="progressbar" aria-label="Progreso de la lectura" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="barwrap" style="margin-top:14px"><i id="bar"></i></div>
+      <div class="busy-row" style="margin-top:10px">
+        <p id="busy-text">Leyendo el ticket…</p>
+        <button type="button" class="link-btn" id="cancel">Cancelar</button>
+      </div>
+    </div>
+
+    <!-- Resultado -->
+    <div id="v-done" hidden style="display:grid;gap:14px">
+      <p class="note" id="qnote" hidden></p>
+      <div id="crop-block" style="display:grid;gap:8px">
+        <div class="crop-wrap"><canvas id="crop" width="10" height="10" role="img" aria-label="Recorte de la foto donde está el número"></canvas></div>
+        <p class="crop-cap" style="margin:0">Así aparece en tu foto. Compáralo con el número de abajo.</p>
+      </div>
+      <div class="field">
+        <label for="num"><span>Teléfono del cliente</span><span class="badge" id="badge"></span></label>
+        <input class="num" id="num" type="text" inputmode="tel" autocomplete="off" spellcheck="false" placeholder="6•• ••• •••" maxlength="11">
+      </div>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" id="add">Añadir a la lista</button>
+        <a class="btn" id="wa" href="#" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+        <a class="btn" id="tel" href="#">Llamar</a>
+      </div>
+      <button type="button" class="link-btn" id="discard">Descartar esta foto</button>
+      <p class="note" id="note"></p>
+      <div class="others" id="others" hidden>
+        <h3>También he leído</h3>
+        <ul class="chips" id="others-list"></ul>
+      </div>
+      <hr class="sep">
+      <details class="tech"><summary>Detalles de la lectura</summary><pre class="techtext" id="tech"></pre></details>
+    </div>
+
+    <!-- Error -->
+    <div class="errbox" id="v-error" hidden>
+      <h2 id="err-title">No se ha podido leer la foto</h2>
+      <p id="err-text"></p>
+      <button type="button" class="btn" id="err-retry">Reintentar</button>
+      <button type="button" class="link-btn" id="err-skip">Descartar esta foto</button>
+      <details class="tech"><summary>Detalles técnicos</summary><pre class="techtext" id="err-tech"></pre></details>
+    </div>
+  </section>
+
+  <section class="card list" id="list-card" aria-label="Lista para enviar">
+    <h2>Lista para enviar <small id="list-count"></small></h2>
+    <p class="note" id="list-empty">Aún no hay números. Cuando pulses «Añadir a la lista» en un resultado, aparecerá aquí.</p>
+    <a class="btn btn-primary btn-big" id="send-next" href="#" target="_blank" rel="noopener noreferrer" hidden>Enviar al siguiente</a>
+    <ul class="rows" id="list-rows"></ul>
+    <div class="list-foot" id="list-foot" hidden>
+      <button type="button" class="link-btn" id="clear-sent">Quitar los enviados</button>
+      <button type="button" class="link-btn" id="clear-all">Vaciar la lista</button>
+    </div>
+    <p class="note">WhatsApp se abre con el mensaje ya escrito y tú solo pulsas enviar en cada chat. La página marca «Enviado» al tocar el botón; si al final no lo envías, toca la etiqueta para volver a «Pendiente».</p>
+    <details class="tech"><summary>Ver el mensaje que se envía</summary><pre class="techtext msg" id="msg-pre"></pre></details>
+  </section>
+
+  <details class="card settings" id="settings">
+    <summary>Números que se ignoran</summary>
+    <div class="settings-body">
+      <p>El teléfono de la tienda se ignora siempre. Si en los tickets sale algún otro número que no es de un cliente, añádelo aquí.</p>
+      <ul class="chips" id="ign-list"></ul>
+      <form class="inline" id="ign-form" novalidate>
+        <label class="sr" for="ign-in">Número a ignorar</label>
+        <input id="ign-in" type="text" inputmode="tel" autocomplete="off" placeholder="9 dígitos" maxlength="11">
+        <button type="submit" class="btn">Añadir</button>
+      </form>
+      <p id="ign-msg" role="status"></p>
+    </div>
+  </details>
+</main>
+<div class="camera" id="camera" hidden role="dialog" aria-modal="true" aria-label="Cámara">
+  <video id="cam-video" autoplay playsinline muted></video>
+  <div class="cam-top"><span id="cam-count">0 fotos hechas</span><button type="button" class="btn" id="cam-close">Terminar</button></div>
+  <div class="cam-bar"><button type="button" class="shutter" id="cam-shot" aria-label="Hacer foto"></button></div>
+  <div class="cam-flash" id="cam-flash"></div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+'use strict';
+
+/* ==== LOGIC:START ==== (funciones puras: sin DOM, se prueban aparte) */
+
+const STORE_PHONE = '639927827';
+const PHONE_RE = /^(?:6\d{8}|7[1-4]\d{7}|[89]\d{8})$/;
+
+const formatPhone = d => d.length === 9 ? d.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3') : d;
+const formatPartial = d => d.replace(/(\d{3})(?=\d)/g, '$1 ');
+
+function hamming(a, b) {
+  if (a.length !== b.length) return 99;
+  let n = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++;
+  return n;
+}
+
+// Letras que el OCR suele confundir con cifras cuando están dentro de un número
+const FIX = { O: '0', o: '0', Q: '0', D: '0', I: '1', l: '1', '|': '1', '!': '1', i: '1', Z: '2', z: '2', S: '5', s: '5', B: '8', G: '6', b: '6', g: '9', q: '9' };
+
+// Devuelve las cifras de una palabra si "parece un número", o null.
+function numericPart(raw) {
+  const s = String(raw).replace(/^[^0-9A-Za-z|!]+|[^0-9A-Za-z|!]+$/g, '');
+  if (!s) return null;
+  let digits = 0;
+  for (const ch of s) {
+    if (ch >= '0' && ch <= '9') digits++;
+    else if (!(ch in FIX)) {                  // p. ej. "Telefono:680334941" pegado
+      const m = s.match(/\d{7,}/);
+      return m ? m[0] : null;
+    }
+  }
+  if (digits === 0 || digits < Math.ceil(s.length * 0.6)) return null;
+  return Array.from(s, ch => FIX[ch] || ch).join('');
+}
+
+function isTelLabel(text) {
+  const s = String(text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '');
+  return s.startsWith('tele') || s.startsWith('telf') || s === 'tlf' || s === 'tel';
+}
+
+// words: [{text, conf, x0, y0, x1, y1}] → candidatos a teléfono español de 9 cifras
+function findPhones(words) {
+  const ws = [];
+  for (const w of words) {
+    if (!w || w.text == null) continue;
+    const text = String(w.text).trim();
+    if (!text) continue;
+    const h = Math.max(1, w.y1 - w.y0);
+    ws.push({ text, conf: w.conf ?? 0, x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1, cy: (w.y0 + w.y1) / 2, h });
+  }
+  for (const w of ws) w.digits = numericPart(w.text);
+  const labels = ws.filter(w => isTelLabel(w.text));
+
+  // vecino inmediato por la derecha (misma línea)
+  const rightOf = t => {
+    let best = null, bestGap = Infinity;
+    for (const u of ws) {
+      if (u === t) continue;
+      if (Math.abs(u.cy - t.cy) > 0.5 * Math.max(u.h, t.h)) continue;
+      const gap = u.x0 - t.x1;
+      if (gap < -0.4 * t.h) continue;
+      if (gap < bestGap) { best = u; bestGap = gap; }
+    }
+    return best && bestGap <= 1.6 * Math.max(best.h, t.h) ? best : null;
+  };
+
+  const nums = ws.filter(w => w.digits);
+  const next = new Map(), hasPrev = new Set();
+  for (const t of nums) {
+    const r = rightOf(t);
+    if (r && r.digits) { next.set(t, r); hasPrev.add(r); }
+  }
+
+  const out = [];
+  const emit = toks => {
+    const digits = toks.map(t => t.digits).join('');
+    if (!PHONE_RE.test(digits)) return;
+    const x0 = Math.min(...toks.map(t => t.x0)), x1 = Math.max(...toks.map(t => t.x1));
+    const y0 = Math.min(...toks.map(t => t.y0)), y1 = Math.max(...toks.map(t => t.y1));
+    const h = Math.max(...toks.map(t => t.h));
+    const cy = (y0 + y1) / 2;
+    const labeled = labels.some(L => L.x1 <= x1 && Math.abs(L.cy - cy) <= 2.6 * Math.max(L.h, h));
+    const conf = toks.reduce((s, t) => s + t.conf, 0) / toks.length;
+    out.push({ digits, conf, labeled, h, x0, y0, x1, y1 });
+  };
+
+  for (const start of nums) {
+    if (hasPrev.has(start)) continue;
+    const chain = [start];
+    for (let t = next.get(start); t && chain.length < 12; t = next.get(t)) chain.push(t);
+    for (let i = 0; i < chain.length; i++) {
+      // prefijo pegado: 34XXXXXXXXX / 0034XXXXXXXXX en una sola palabra
+      const d0 = chain[i].digits;
+      if (d0.length === 11 && d0.startsWith('34')) emit([{ ...chain[i], digits: d0.slice(2) }]);
+      else if (d0.length === 13 && d0.startsWith('0034')) emit([{ ...chain[i], digits: d0.slice(4) }]);
+      let sum = 0;
+      for (let j = i; j < chain.length && j < i + 4; j++) {
+        sum += chain[j].digits.length;
+        if (sum > 9) break;
+        if (sum === 9) emit(chain.slice(i, j + 1));
+      }
+    }
+  }
+  return out;
+}
+
+// Números que se ignoran: igual, o con un solo dígito mal leído
+function ignoreMatch(digits, list) {
+  for (const n of list) {
+    const d = hamming(digits, n);
+    if (d === 0) return { number: n, exact: true };
+    if (d === 1) return { number: n, exact: false };
+  }
+  return null;
+}
+
+// Acumula los candidatos de todas las pasadas
+function makeAgg() { return { map: new Map(), passes: 0 }; }
+function addPass(agg, cands, info, makeCrop) {
+  agg.passes++;
+  const seen = new Set();
+  for (const c of cands) {
+    let e = agg.map.get(c.digits);
+    if (!e) { e = { digits: c.digits, count: 0, conf: -1, labeled: false, h: 0, crop: null }; agg.map.set(c.digits, e); }
+    if (!seen.has(c.digits)) { e.count++; seen.add(c.digits); }
+    e.labeled = e.labeled || c.labeled;
+    if (c.conf > e.conf) {
+      e.conf = c.conf; e.h = c.h; e.pass = info;
+      e.crop = makeCrop ? makeCrop(c) : null;
+    }
+  }
+}
+const scoreOf = e => e.count * 30 + (e.labeled ? 40 : 0) + e.conf * 0.6 + Math.min(e.h, 60) * 0.2;
+
+function summarize(agg, ignoredList) {
+  const ignored = [], keep = [];
+  for (const e of agg.map.values()) {
+    const m = ignoreMatch(e.digits, ignoredList);
+    if (m) ignored.push({ ...e, match: m }); else keep.push(e);
+  }
+  keep.sort((a, b) => scoreOf(b) - scoreOf(a));
+  const reps = [];
+  for (const e of keep) {                          // lecturas casi iguales = el mismo número mal leído
+    const r = reps.find(x => hamming(x.digits, e.digits) <= 2);
+    if (r) r.alts.push(e); else reps.push({ ...e, alts: [] });
+  }
+  return { main: reps[0] || null, others: reps.slice(1), ignored };
+}
+
+// ¿Hay suficiente certeza para parar?
+function goodEnough(sum) {
+  const m = sum.main;
+  if (!m) return false;
+  if (m.alts.length) return m.count >= 2;
+  return m.labeled ? m.conf >= 75 : (m.conf >= 88 || m.count >= 2);
+}
+
+const STEMS = ['tele', 'client', 'presupu', 'recog', 'arreglo', 'prenda', 'usuario', 'tienda', 'fecha', 'vestido', 'limpia', 'descuento', 'entregad', 'estado'];
+function keywordScore(text) {
+  const t = String(text).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  return STEMS.filter(s => t.includes(s)).length;
+}
+
+// Resultado de Tesseract.js → lista plana de palabras (v5 y v6)
+function wordsFromData(data) {
+  const out = [];
+  const push = (text, conf, b) => { if (b && text != null) out.push({ text, conf, x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }); };
+  if (data && Array.isArray(data.words) && data.words.length) {
+    for (const w of data.words) push(w.text, w.confidence, w.bbox);
+    return out;
+  }
+  if (data && Array.isArray(data.blocks)) {
+    for (const b of data.blocks) for (const p of b.paragraphs || []) for (const l of p.lines || []) for (const w of l.words || []) push(w.text, w.confidence, w.bbox);
+    if (out.length) return out;
+  }
+  if (data && typeof data.tsv === 'string') {
+    for (const row of data.tsv.split('\n')) {
+      const c = row.split('\t');
+      if (c.length >= 12 && c[0] === '5') {
+        const l = +c[6], t = +c[7], w = +c[8], h = +c[9];
+        push(c.slice(11).join('\t'), +c[10], { x0: l, y0: t, x1: l + w, y1: t + h });
+      }
+    }
+  }
+  return out;
+}
+
+/* --- Inclinación del texto (para enderezar la foto antes de leerla) --- */
+function boxMean(gray, w, h, k) {
+  const r = k >> 1, W = w + 1;
+  const I = new Float64Array(W * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) { row += gray[y * w + x]; I[(y + 1) * W + x + 1] = I[y * W + x + 1] + row; }
+  }
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+      const s = I[(y1 + 1) * W + x1 + 1] - I[y0 * W + x1 + 1] - I[(y1 + 1) * W + x0] + I[y0 * W + x0];
+      out[y * w + x] = s / ((x1 - x0 + 1) * (y1 - y0 + 1));
+    }
+  }
+  return out;
+}
+
+// Centroides de las "manchas" con tamaño de letra
+function letterCentroids(gray, w, h) {
+  const mean = boxMean(gray, w, h, 13);
+  const n = w * h, ink = new Uint8Array(n);
+  for (let i = 0; i < n; i++) ink[i] = mean[i] - gray[i] > 16 ? 1 : 0;
+  const seen = new Uint8Array(n), stack = new Int32Array(n), pts = [];
+  for (let i = 0; i < n; i++) {
+    if (!ink[i] || seen[i]) continue;
+    let sp = 0, minx = 1e9, maxx = -1, miny = 1e9, maxy = -1, area = 0, sx = 0, sy = 0;
+    stack[sp++] = i; seen[i] = 1;
+    while (sp) {
+      const p = stack[--sp], y = (p / w) | 0, x = p - y * w;
+      area++; sx += x; sy += y;
+      if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy; if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx; if (xx < 0 || xx >= w) continue;
+          const q = yy * w + xx;
+          if (ink[q] && !seen[q]) { seen[q] = 1; stack[sp++] = q; }
+        }
+      }
+    }
+    const bw = maxx - minx + 1, bh = maxy - miny + 1;
+    if (bh >= 4 && bh <= 40 && bw >= 2 && bw <= 40 && area >= 6 && area <= 0.8 * bw * bh && Math.max(bw / bh, bh / bw) < 6) pts.push(sx / area, sy / area);
+  }
+  return pts;
+}
+
+function projScore(pts, deg, bin) {
+  const t = deg * Math.PI / 180, s = Math.sin(t), c = Math.cos(t), m = pts.length / 2;
+  const rs = new Float32Array(m);
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < m; i++) { const r = -pts[2 * i] * s + pts[2 * i + 1] * c; rs[i] = r; if (r < lo) lo = r; if (r > hi) hi = r; }
+  const hist = new Float64Array(Math.floor((hi - lo) / bin) + 2);
+  for (let i = 0; i < m; i++) hist[Math.floor((rs[i] - lo) / bin)]++;
+  let sc = 0;
+  for (let i = 0; i < hist.length; i++) sc += hist[i] * hist[i];
+  return sc;
+}
+
+// Ángulo (grados, + = texto inclinado hacia la derecha-abajo) de las líneas de texto, entre -20 y +20
+function estimateTilt(gray, w, h) {
+  const pts = letterCentroids(gray, w, h);
+  if (pts.length < 60) return { angle: 0, points: pts.length / 2 };
+  let best = 0, bestS = -1;
+  for (let a = -20; a <= 20; a += 1) { const s = projScore(pts, a, 4); if (s > bestS) { bestS = s; best = a; } }
+  let fine = best, fineS = bestS;
+  for (let a = best - 1; a <= best + 1.0001; a += 0.25) { const s = projScore(pts, a, 4); if (s > fineS) { fineS = s; fine = a; } }
+  return { angle: fine, points: pts.length / 2 };
+}
+
+/* ==== LOGIC:END ==== */
+
+/* ---------- Ajustes: números ignorados ---------- */
+const LS_IGN = 'lt-ignorados';
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } },
+};
+function loadExtraIgnored() {
+  try {
+    const v = JSON.parse(store.get(LS_IGN) || '[]');
+    return Array.isArray(v) ? v.filter(x => /^\d{9}$/.test(x) && x !== STORE_PHONE) : [];
+  } catch { return []; }
+}
+let extraIgnored = loadExtraIgnored();
+const ignoredList = () => [STORE_PHONE, ...extraIgnored];
+
+/* ---------- DOM ---------- */
+const $ = id => document.getElementById(id);
+const views = ['v-idle', 'v-busy', 'v-done', 'v-error'];
+function show(id) { for (const v of views) { const el = $(v); el.hidden = v !== id; } }
+let toastTimer = 0;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2200);
+}
+
+function renderIgnored() {
+  const ul = $('ign-list'); ul.textContent = '';
+  const li0 = document.createElement('li'); li0.className = 'chip fixed';
+  li0.innerHTML = '<span></span><small>tienda</small>'; li0.firstChild.textContent = formatPhone(STORE_PHONE);
+  ul.appendChild(li0);
+  for (const n of extraIgnored) {
+    const li = document.createElement('li'); li.className = 'chip';
+    const s = document.createElement('span'); s.textContent = formatPhone(n);
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Quitar'; b.setAttribute('aria-label', 'Quitar ' + formatPhone(n));
+    b.addEventListener('click', () => { extraIgnored = extraIgnored.filter(x => x !== n); store.set(LS_IGN, JSON.stringify(extraIgnored)); renderIgnored(); });
+    li.append(s, b); ul.appendChild(li);
+  }
+}
+$('ign-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const d = $('ign-in').value.replace(/\D/g, '').replace(/^(0034|34)(?=\d{9}$)/, '');
+  const msg = $('ign-msg');
+  if (!/^\d{9}$/.test(d)) { msg.textContent = 'Escribe los 9 dígitos del teléfono.'; return; }
+  if (d === STORE_PHONE || extraIgnored.includes(d)) { msg.textContent = 'Ese número ya se ignora.'; return; }
+  extraIgnored.push(d); store.set(LS_IGN, JSON.stringify(extraIgnored));
+  $('ign-in').value = ''; msg.textContent = 'Añadido: ' + formatPhone(d); renderIgnored();
+});
+$('ign-in').addEventListener('input', e => { e.target.value = formatPartial(e.target.value.replace(/\D/g, '').slice(0, 11)); });
+renderIgnored();
+
+/* ---------- Mensaje, cola de fotos y lista para enviar ---------- */
+const MENSAJE = 'Arreglos B&L\n' +
+  'Su ropa ya está terminada  y disponible para que usted pase a retirarla   \n\n' +
+  'En horario de lunes a viernes de 10 a 14 am 17:30 a 20:30 pm\n\n' +
+  'Sábado de 10 a 13 horas \n\n   \n' +
+  '          También tenemos    \n' +
+  '          Entrega a domicilio \n' +
+  '          Consultar precios';
+const LS_LIST = 'lector.lista.v1';
+const waLink = d => 'https://wa.me/34' + d + '?text=' + encodeURIComponent(MENSAJE);
+function loadList() {
+  try {
+    const v = JSON.parse(store.get(LS_LIST) || '[]');
+    return Array.isArray(v) ? v.filter(x => x && /^\d{9}$/.test(x.n)).map(x => ({ n: x.n, sent: !!x.sent })) : [];
+  } catch { return []; }
+}
+let list = loadList();
+const saveList = () => store.set(LS_LIST, JSON.stringify(list));
+function markSent(n) {
+  const it = list.find(x => x.n === n);
+  if (it && !it.sent) { it.sent = true; saveList(); setTimeout(renderList, 400); }
+}
+function twoTap(btn, label, action) {             // sin confirm(): hay que tocar dos veces
+  let armed = 0;
+  btn.addEventListener('click', () => {
+    if (!armed) { btn.textContent = '¿Seguro? Toca otra vez'; armed = setTimeout(() => { armed = 0; btn.textContent = label; }, 3500); return; }
+    clearTimeout(armed); armed = 0; btn.textContent = label; action();
+  });
+}
+function renderList() {
+  const rows = $('list-rows'); rows.textContent = '';
+  const todo = list.filter(x => !x.sent);
+  $('list-count').textContent = list.length ? (todo.length === 1 ? '1 por enviar' : todo.length + ' por enviar') : '';
+  $('list-empty').hidden = list.length > 0;
+  $('list-foot').hidden = list.length === 0;
+  const next = todo[0], sn = $('send-next');
+  sn.hidden = !next;
+  if (next) { sn.href = waLink(next.n); sn.dataset.n = next.n; sn.textContent = 'Enviar al siguiente: ' + formatPhone(next.n); }
+  for (const it of list) {
+    const li = document.createElement('li');
+    const top = document.createElement('div'); top.className = 'rtop';
+    const num = document.createElement('span'); num.className = 'rnum'; num.textContent = formatPhone(it.n);
+    const st = document.createElement('button'); st.type = 'button'; st.className = 'state' + (it.sent ? ' sent' : '');
+    st.textContent = it.sent ? 'Enviado' : 'Pendiente'; st.setAttribute('aria-label', 'Cambiar estado de ' + formatPhone(it.n));
+    st.addEventListener('click', () => { it.sent = !it.sent; saveList(); renderList(); });
+    top.append(num, st);
+    const bt = document.createElement('div'); bt.className = 'rbtns';
+    const a = document.createElement('a'); a.className = 'btn'; a.href = waLink(it.n); a.target = '_blank'; a.rel = 'noopener noreferrer';
+    a.textContent = it.sent ? 'Enviar otra vez' : 'WhatsApp';
+    a.addEventListener('click', () => markSent(it.n));
+    const q = document.createElement('button'); q.type = 'button'; q.className = 'link-btn'; q.textContent = 'Quitar'; q.setAttribute('aria-label', 'Quitar ' + formatPhone(it.n));
+    q.addEventListener('click', () => { list = list.filter(x => x !== it); saveList(); renderList(); });
+    bt.append(a, q); li.append(top, bt); rows.appendChild(li);
+  }
+}
+$('send-next').addEventListener('click', () => markSent($('send-next').dataset.n));
+$('clear-sent').addEventListener('click', () => { list = list.filter(x => !x.sent); saveList(); renderList(); });
+twoTap($('clear-all'), 'Vaciar la lista', () => { list = []; saveList(); renderList(); });
+$('msg-pre').textContent = MENSAJE;
+
+const queue = [];                                  // fotos esperando a ser leídas o revisadas
+let pending = false;                               // hay un resultado (o un error) sin revisar
+function updateQueueNote() {
+  const n = queue.length, el = $('qnote');
+  el.hidden = n === 0; el.textContent = n === 0 ? '' : (n === 1 ? 'Queda 1 foto por revisar.' : 'Quedan ' + n + ' fotos por revisar.');
+}
+function enqueue(files) {
+  const imgs = [...(files || [])].filter(f => f && /^image\//.test(f.type || 'image/'));
+  if (!imgs.length) { toast('Elige una foto'); return; }
+  queue.push(...imgs); updateQueueNote();
+  if (!busy && !pending) nextPhoto();
+  else toast(imgs.length === 1 ? 'Foto en espera' : imgs.length + ' fotos en espera');
+}
+function nextPhoto() {
+  pending = false;
+  const f = queue.shift(); updateQueueNote();
+  if (f) handleFile(f); else show('v-idle');
+}
+
+/* ---------- Motor de lectura (Tesseract.js) ---------- */
+const engine = { promise: null, worker: null, state: 'loading', onProgress: null };
+function setEngine(state, text, retry) {
+  engine.state = state;
+  if (state !== 'error') { const det = $('engine-detail'); det.hidden = true; det.textContent = ''; }
+  const el = $('engine'); el.dataset.s = state;
+  const t = $('engine-text'); t.textContent = text;
+  const old = el.querySelector('button'); if (old) old.remove();
+  if (retry) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Reintentar';
+    b.addEventListener('click', () => { engine.promise = null; startEngine(); });
+    el.appendChild(b);
+  }
+}
+const STATUS_ES = { 'loading tesseract core': 'Cargando el lector…', 'initializing tesseract': 'Preparando el lector…', 'loading language traineddata': 'Cargando el idioma (unos 5 MB)…', 'initializing api': 'Preparando el lector…' };
+
+/* Tesseract.js necesita los datos de idioma (eng.traineddata). Esta plataforma no sirve ficheros .traineddata, así que se
+   publican como texto base64 en eng-data.txt. El worker arranca con este envoltorio: responde a la petición
+   "eng.traineddata" con esos datos ya decodificados y después carga el worker oficial de Tesseract.js. */
+const TESS_WORKER_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js';
+function tessBoot(dataUrl, workerUrl) {            // se ejecuta DENTRO del worker, no en la página
+  var realFetch = self.fetch.bind(self), pending = null;
+  function load() {
+    if (!pending) {
+      pending = realFetch(dataUrl, { cache: 'force-cache' }).then(function (r) {
+        if (!r.ok) throw new Error('No se pudieron descargar los datos de idioma (HTTP ' + r.status + ')');
+        return r.text();
+      }).then(function (b64) {
+        var bin = atob(b64), out = new Uint8Array(bin.length);
+        for (var i = 0; i < out.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+      }).catch(function (e) { pending = null; throw e; });
+    }
+    return pending;
+  }
+  self.fetch = function (input, init) {
+    var url = typeof input === 'string' ? input : (input && input.url) || String(input);
+    if (/\/eng\.traineddata(\.gz)?([?#].*)?$/.test(url)) {
+      return load().then(function (bytes) {
+        return new Response(bytes, { status: 200, headers: { 'Content-Type': 'application/octet-stream' } });
+      });
+    }
+    return realFetch(input, init);
+  };
+  importScripts(workerUrl);
+}
+function makeWorkerUrl() {
+  const code = '(' + tessBoot.toString() + ')(' + JSON.stringify(new URL('eng-data.txt', document.baseURI).href) + ',' + JSON.stringify(TESS_WORKER_URL) + ');';
+  return URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+}
+function wasmProbe() {                              // ¿deja esta ventana compilar WebAssembly? (lo necesita el lector)
+  try {
+    if (typeof WebAssembly !== 'object') return 'WebAssembly no existe en este navegador';
+    new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+    return 'WebAssembly permitido';
+  } catch (e) { return 'WebAssembly bloqueado (' + (e && e.message || e) + ')'; }
+}
+function dataBase() {
+  try { return new URL('.', document.baseURI).href.replace(/\/$/, ''); } catch { return '.'; }
+}
+function startEngine() {
+  if (engine.promise) return engine.promise;
+  setEngine('loading', 'Preparando el lector… (la primera vez descarga unos 5 MB)');
+  engine.promise = (async () => {
+    if (!window.Tesseract) throw new Error('No se ha podido descargar el lector de texto (Tesseract.js). Revisa la conexión a internet.');
+    const made = Tesseract.createWorker('eng', 1, {
+      workerPath: makeWorkerUrl(), workerBlobURL: false,   // worker con envoltorio (ver tessBoot)
+      langPath: dataBase(),          // la petición eng.traineddata la atiende tessBoot con eng-data.txt
+      gzip: false,
+      cacheMethod: 'none',
+      logger: m => {
+        if (m.status === 'recognizing text') { if (engine.onProgress) engine.onProgress(m.progress || 0); }
+        else if (STATUS_ES[m.status] && engine.state === 'loading') $('engine-text').textContent = STATUS_ES[m.status] + (m.progress ? ' ' + Math.round(m.progress * 100) + '%' : '');
+      },
+    });
+    made.catch(() => {});
+    let timer, worker;
+    const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('El lector no ha arrancado en 3 minutos.')), 180000); });
+    try { worker = await Promise.race([made, timeout]); } finally { clearTimeout(timer); }
+    engine.worker = worker;
+    setEngine('ready', 'Lector listo');
+    return worker;
+  })();
+  engine.promise.catch(err => {
+    console.error(err);
+    engine.lastError = err;
+    setEngine('error', 'El lector no se ha podido cargar.', true);
+    const det = $('engine-detail');
+    det.textContent = 'Detalle técnico: ' + String(err && err.message || err) + ' · ' + wasmProbe();
+    det.hidden = false;
+  });
+  return engine.promise;
+}
+
+/* ---------- Imagen: preparar pasadas ---------- */
+const srcSize = s => s instanceof HTMLImageElement ? [s.naturalWidth, s.naturalHeight] : [s.width, s.height];
+function resizeTo(src, w, h) {                       // reducción por pasos para no perder nitidez
+  let cur = src, [cw, ch] = srcSize(src);
+  while (cw / 2 >= w && ch / 2 >= h) {
+    const c = document.createElement('canvas'); c.width = Math.round(cw / 2); c.height = Math.round(ch / 2);
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(cur, 0, 0, c.width, c.height);
+    cur = c; cw = c.width; ch = c.height;
+  }
+  const out = document.createElement('canvas'); out.width = w; out.height = h;
+  const g = out.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(cur, 0, 0, w, h);
+  return out;
+}
+function grayArray(canvas) {
+  const w = canvas.width, h = canvas.height;
+  const d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  const g = new Uint8Array(w * h);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+  return g;
+}
+function grayCanvas(canvas) {
+  const w = canvas.width, h = canvas.height, g = canvas.getContext('2d', { willReadFrequently: true });
+  const im = g.getImageData(0, 0, w, h), d = im.data;
+  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+  g.putImageData(im, 0, 0);
+  return canvas;
+}
+function median(gray) {
+  const hist = new Uint32Array(256); for (let i = 0; i < gray.length; i += 7) hist[gray[i]]++;
+  let tot = 0; for (const v of hist) tot += v;
+  let acc = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= tot / 2) return v; }
+  return 200;
+}
+function rotateCanvas(src, deg, fill) {
+  if (!deg) return src;
+  const w = src.width, h = src.height, a = deg * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+  const W = Math.max(1, Math.round(w * c + h * s)), H = Math.max(1, Math.round(w * s + h * c));
+  const out = document.createElement('canvas'); out.width = W; out.height = H;
+  const g = out.getContext('2d'); g.fillStyle = fill; g.fillRect(0, 0, W, H);
+  g.imageSmoothingQuality = 'high'; g.translate(W / 2, H / 2); g.rotate(a); g.drawImage(src, -w / 2, -h / 2);
+  return out;
+}
+
+class Session {
+  constructor(src) {
+    this.src = src; this.bases = new Map(); this.tilts = new Map(); this.cancelled = false;
+    const [sw, sh] = srcSize(src);
+    this.sw = sw; this.sh = sh;
+  }
+  base(long) {                                       // foto en gris con el lado largo = long
+    if (!this.bases.has(long)) {
+      const s = Math.min(long / Math.max(this.sw, this.sh), 2.2);
+      const c = resizeTo(this.src, Math.max(1, Math.round(this.sw * s)), Math.max(1, Math.round(this.sh * s)));
+      this.bases.set(long, grayCanvas(c));
+    }
+    return this.bases.get(long);
+  }
+  tilt(rot) {                                         // inclinación del texto si la foto se gira 'rot' grados
+    if (!this.tilts.has(rot)) {
+      const b = this.base(1800);
+      const k = 800 / Math.max(b.width, b.height);
+      let small = resizeTo(b, Math.max(1, Math.round(b.width * k)), Math.max(1, Math.round(b.height * k)));
+      this.fill = this.fill ?? median(grayArray(small));
+      small = rotateCanvas(small, rot, `rgb(${this.fill},${this.fill},${this.fill})`);
+      this.tilts.set(rot, estimateTilt(grayArray(small), small.width, small.height).angle);
+    }
+    return this.tilts.get(rot);
+  }
+  canvasFor(p) {
+    const base = this.base(p.long);
+    const tilt = this.tilt(p.rot);
+    const total = p.rot - tilt + (p.dt || 0);
+    const f = this.fill ?? 200;
+    return { canvas: rotateCanvas(base, total, `rgb(${f},${f},${f})`), tilt, total };
+  }
+}
+
+/* Plan de lectura: primero la foto derecha; si no sale, variantes; al final, girar la foto */
+const PLAN = [
+  { rot: 0, long: 1800, psm: '11', dt: 0, label: 'foto derecha' },
+  { rot: 0, long: 2400, psm: '6', dt: 0, label: 'más detalle' },
+  { rot: 0, long: 1800, psm: '11', dt: 5, label: 'ajuste +5°' },
+  { rot: 0, long: 1800, psm: '11', dt: -5, label: 'ajuste −5°' },
+  { rot: 90, long: 1800, psm: '11', dt: 0, label: 'girada 90°', turn: true },
+  { rot: 270, long: 1800, psm: '11', dt: 0, label: 'girada 270°', turn: true },
+  { rot: 180, long: 1800, psm: '11', dt: 0, label: 'del revés', turn: true },
+];
+
+function renderCrop(canvas, c) {
+  const padX = c.h * 1.0, padY = c.h * 0.8;
+  const sx = Math.max(0, Math.floor(c.x0 - padX)), sy = Math.max(0, Math.floor(c.y0 - padY));
+  const ex = Math.min(canvas.width, Math.ceil(c.x1 + padX)), ey = Math.min(canvas.height, Math.ceil(c.y1 + padY));
+  const sw = Math.max(1, ex - sx), sh = Math.max(1, ey - sy);
+  const k = Math.min(2, 640 / sw);
+  const out = document.createElement('canvas'); out.width = Math.round(sw * k); out.height = Math.round(sh * k);
+  const g = out.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(canvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+  return out;
+}
+
+async function readTicket(src, ui) {
+  const session = new Session(src);
+  ui.session = session;
+  const agg = makeAgg(), log = [];
+  let sum = summarize(agg, ignoredList()), uprightSeen = false, lastText = '';
+  const t00 = performance.now();
+  for (let i = 0; i < PLAN.length; i++) {
+    if (session.cancelled) break;
+    const p = PLAN[i];
+    if (p.turn && uprightSeen) continue;               // ya se está leyendo el ticket derecho: no hace falta girar
+    ui.step(i, p);
+    await new Promise(r => setTimeout(r, 30));          // deja respirar a la interfaz
+    const { canvas, tilt, total } = session.canvasFor(p);
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+    const worker = await startEngine();
+    engine.onProgress = pr => ui.progress(i, pr);
+    await worker.setParameters({ tessedit_pageseg_mode: p.psm });
+    const t0 = performance.now();
+    const { data } = await worker.recognize(blob);
+    engine.onProgress = null;
+    if (session.cancelled) break;
+    const words = wordsFromData(data);
+    const cands = findPhones(words);
+    const text = data.text || '';
+    lastText = text;
+    const kw = keywordScore(text);
+    if (!p.turn && (kw >= 3 || cands.some(c => ignoreMatch(c.digits, ignoredList())))) uprightSeen = true;
+    addPass(agg, cands, { i, label: p.label }, c => renderCrop(canvas, c));
+    sum = summarize(agg, ignoredList());
+    log.push({ i, label: p.label, psm: p.psm, long: p.long, tilt: Math.round(tilt * 10) / 10, total: Math.round(total * 10) / 10, ms: Math.round(performance.now() - t0), words: words.length, kw, cands: cands.map(c => `${c.digits} (${Math.round(c.conf)}%${c.labeled ? ', con «Teléfono»' : ''})`) });
+    if (goodEnough(sum)) break;
+  }
+  return { sum, log, text: lastText, ms: Math.round(performance.now() - t00), cancelled: session.cancelled };
+}
+
+/* ---------- Interfaz del resultado ---------- */
+let current = 0, previewURL = null;
+const numInput = $('num');
+function digitsOfInput() { return numInput.value.replace(/\D/g, ''); }
+function refreshActions() {
+  const d = digitsOfInput(), ok = d.length === 9;
+  const wa = $('wa'), tel = $('tel'), add = $('add');
+  wa.setAttribute('aria-disabled', String(!ok)); tel.setAttribute('aria-disabled', String(!ok)); add.disabled = !ok;
+  wa.href = ok ? waLink(d) : '#'; tel.href = ok ? 'tel:' + d : '#';
+}
+numInput.addEventListener('input', () => { numInput.value = formatPartial(digitsOfInput().slice(0, 9)); refreshActions(); });
+$('add').addEventListener('click', () => {
+  const d = digitsOfInput(); if (d.length !== 9) return;
+  if (d === STORE_PHONE) { toast('Ese es el teléfono de la tienda'); return; }
+  if (list.some(x => x.n === d)) toast('Ese número ya estaba en la lista');
+  else { list.push({ n: d, sent: false }); saveList(); renderList(); toast('Añadido a la lista (' + list.length + ')'); }
+  nextPhoto();
+  if (!busy) $('capture').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+$('discard').addEventListener('click', () => nextPhoto());
+$('err-skip').addEventListener('click', () => nextPhoto());
+for (const id of ['wa', 'tel']) $(id).addEventListener('click', e => { if ($(id).getAttribute('aria-disabled') === 'true') e.preventDefault(); });
+
+function drawCrop(cropCanvas) {
+  const wrap = $('crop-block'), cv = $('crop');
+  if (!cropCanvas) { wrap.hidden = true; return; }
+  wrap.hidden = false;
+  cv.width = cropCanvas.width; cv.height = cropCanvas.height;
+  cv.getContext('2d').drawImage(cropCanvas, 0, 0);
+}
+function setNumber(d, cropCanvas) { numInput.value = formatPartial(d); drawCrop(cropCanvas); refreshActions(); }
+
+function renderResult(res) {
+  const { sum, log } = res;
+  show('v-done'); pending = true; updateQueueNote();
+  const badge = $('badge'), note = $('note');
+  const storeSeen = sum.ignored.find(e => e.match.number === STORE_PHONE);
+  const parts = [];
+  if (sum.main) {
+    const m = sum.main;
+    const reliable = m.alts.length === 0 && (m.count >= 2 || m.conf >= 90 || (m.labeled && m.conf >= 85));
+    badge.className = 'badge ' + (reliable ? 'ok' : 'check');
+    badge.textContent = reliable ? 'Lectura fiable' : 'Revisa los dígitos';
+    setNumber(m.digits, m.crop);
+    if (!reliable) parts.push('<b>Compara el número con el recorte de la foto</b> antes de usarlo.');
+    if (m.alts.length) parts.push('Otra lectura posible: ' + m.alts.slice(0, 2).map(a => formatPhone(a.digits)).join(', ') + '.');
+  } else {
+    badge.className = 'badge none'; badge.textContent = 'No encontrado';
+    setNumber('', null);
+    parts.push(storeSeen ? 'Solo he visto el teléfono de la tienda.' : 'No he encontrado ningún teléfono en la foto.');
+    parts.push('Prueba con otra foto, más cerca, con buena luz y el ticket recto. También puedes escribir el número a mano.');
+  }
+  if (sum.ignored.length) {
+    const seen = sum.ignored.map(e => formatPhone(e.match.number) + (e.match.exact ? '' : ' (leído con un dígito distinto)'));
+    parts.push('Ignorado: ' + [...new Set(seen)].join(', ') + '.');
+  }
+  note.innerHTML = parts.join(' ');
+  note.className = 'note';
+  const oth = $('others'), ul = $('others-list'); ul.textContent = '';
+  oth.hidden = sum.others.length === 0;
+  for (const o of sum.others.slice(0, 4)) {
+    const li = document.createElement('li'); li.className = 'chip';
+    const s = document.createElement('span'); s.textContent = formatPhone(o.digits);
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Usar'; b.setAttribute('aria-label', 'Usar ' + formatPhone(o.digits));
+    b.addEventListener('click', () => { setNumber(o.digits, o.crop); toast('Número cambiado'); });
+    li.append(s, b); ul.appendChild(li);
+  }
+  $('tech').textContent =
+    log.map(l => `Intento ${l.i + 1} · ${l.label} · lado ${l.long}px · modo ${l.psm} · giro ${l.total}° (inclinación ${l.tilt}°) · ${l.ms} ms · ${l.words} palabras · palabras clave ${l.kw}\n   → ${l.cands.length ? l.cands.join('; ') : 'sin teléfonos'}`).join('\n') +
+    `\n\nTiempo total: ${res.ms} ms\n\nTexto de la última lectura:\n${(res.text || '').trim()}`;
+  $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function showError(title, text, tech) {
+  show('v-error'); pending = true;
+  $('err-title').textContent = title; $('err-text').textContent = text; $('err-tech').textContent = tech || '';
+}
+
+let busy = false, lastFile = null;
+async function decodeUrl(url) {
+  const img = new Image(); img.src = url;
+  await img.decode();
+  return img;
+}
+async function processSource(getSource, previewSrc) {
+  if (busy) return;
+  busy = true; pending = false;
+  const mine = ++current;
+  $('preview').src = previewSrc; show('v-busy');
+  const bar = $('bar'), wrap = $('barwrap'), text = $('busy-text');
+  const setBar = v => { bar.style.width = Math.round(v * 100) + '%'; wrap.setAttribute('aria-valuenow', String(Math.round(v * 100))); };
+  setBar(0.02); text.textContent = engine.state === 'ready' ? 'Leyendo el ticket…' : 'Preparando el lector…';
+  const ui = {
+    session: null,
+    step: (i, p) => { setBar(i / PLAN.length + 0.02); text.textContent = i === 0 ? 'Leyendo el ticket…' : `Leyendo el ticket… (intento ${i + 1}: ${p.label})`; },
+    progress: (i, pr) => setBar((i + pr) / PLAN.length),
+  };
+  $('cancel').onclick = () => { if (ui.session) ui.session.cancelled = true; current++; busy = false; nextPhoto(); };
+  try {
+    const src = await getSource();
+    const res = await readTicket(src, ui);
+    if (mine !== current) return;
+    setBar(1);
+    renderResult(res);
+  } catch (err) {
+    if (mine !== current) return;
+    console.error(err);
+    const isEngine = engine.state === 'error';
+    showError(isEngine ? 'El lector no se ha podido cargar' : 'No se ha podido leer la foto',
+      isEngine ? 'La primera vez necesita internet para descargar el lector. Comprueba la conexión y pulsa Reintentar.' : 'Prueba con otra foto. Si vuelve a pasar, abre los detalles técnicos y envíaselos a quien te ha preparado esta página.',
+      String(err && err.stack || err));
+  } finally {
+    if (mine === current) busy = false;
+  }
+}
+function handleFile(file) {
+  if (!file || !/^image\//.test(file.type || 'image/')) { toast('Elige una foto'); return; }
+  lastFile = file;
+  const url = URL.createObjectURL(file);
+  if (previewURL) URL.revokeObjectURL(previewURL);
+  previewURL = url;
+  processSource(() => decodeUrl(url), url);
+}
+$('err-retry').addEventListener('click', () => {
+  if (engine.state === 'error') { engine.promise = null; startEngine(); }
+  if (lastFile) handleFile(lastFile); else show('v-idle');
+});
+
+/* Entradas: cámara, galería, arrastrar y pegar */
+const cam = $('cam'), pick = $('pick');
+/* Cámara en directo: se queda abierta y cada disparo entra en la cola de lectura */
+let camStream = null, camShots = 0;
+async function openCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { cam.click(); return; }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } });
+  } catch (e) { console.warn(e); toast('No he podido abrir la cámara; uso la de siempre'); cam.click(); return; }
+  const v = $('cam-video'); v.srcObject = camStream;
+  try { await v.play(); } catch { /* autoplay */ }
+  camShots = 0; $('cam-count').textContent = '0 fotos hechas';
+  $('camera').hidden = false; document.body.style.overflow = 'hidden';
+}
+function closeCamera() {
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null; $('cam-video').srcObject = null;
+  $('camera').hidden = true; document.body.style.overflow = '';
+  if (!$('v-idle').hidden) $('capture').scrollIntoView({ block: 'start' }); else $('result').scrollIntoView({ block: 'start' });
+}
+function shoot() {
+  const v = $('cam-video'); if (!v.videoWidth) return;
+  const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  const fl = $('cam-flash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 80);
+  c.toBlob(b => {
+    if (!b) return;
+    camShots++; $('cam-count').textContent = camShots === 1 ? '1 foto hecha' : camShots + ' fotos hechas';
+    enqueue([new File([b], 'foto-' + Date.now() + '.jpg', { type: 'image/jpeg' })]);
+  }, 'image/jpeg', 0.92);
+}
+$('cam-btn').addEventListener('click', openCamera);
+$('cam-shot').addEventListener('click', shoot);
+$('cam-close').addEventListener('click', closeCamera);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('camera').hidden) closeCamera(); });
+$('pick-btn').addEventListener('click', () => pick.click());
+for (const inp of [cam, pick]) inp.addEventListener('change', () => { const fs = [...(inp.files || [])]; inp.value = ''; enqueue(fs); });
+const cap = $('capture');
+['dragenter', 'dragover'].forEach(ev => cap.addEventListener(ev, e => { e.preventDefault(); cap.classList.add('drag'); }));
+['dragleave', 'drop'].forEach(ev => cap.addEventListener(ev, e => { e.preventDefault(); cap.classList.remove('drag'); }));
+cap.addEventListener('drop', e => enqueue(e.dataTransfer && e.dataTransfer.files));
+document.addEventListener('paste', e => {
+  const f = [...(e.clipboardData ? e.clipboardData.files : [])].find(x => /^image\//.test(x.type));
+  if (f) enqueue([f]);
+});
+
+/* Ticket de ejemplo (datos inventados) para comprobar que el lector funciona */
+function sampleTicket() {
+  const c = document.createElement('canvas'); c.width = 900; c.height = 1100;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 900, 1100); g.fillStyle = '#111';
+  g.font = '34px Calibri, Carlito, "Segoe UI", Arial, sans-serif';
+  g.fillText('Tienda', 70, 120); g.fillText('ARREGLOS B & L', 240, 120);
+  g.fillText('Pl. España, 2 local 2', 70, 175); g.fillText('28911 Leganés (Madrid)', 70, 230);
+  g.fillText('Teléfono', 420, 300); g.fillText('639 927 827', 590, 300);
+  g.fillText('cliente:', 70, 410); g.fillText('4701', 230, 410); g.fillText('Teléfono:', 420, 410); g.fillText('612345678', 590, 410);
+  g.font = 'bold 34px Calibri, Carlito, "Segoe UI", Arial, sans-serif'; g.fillText('ANA PÉREZ DEMO', 520, 465);
+  g.font = 'bold 40px Calibri, Carlito, "Segoe UI", Arial, sans-serif'; g.fillText('Presupuesto Nº:', 70, 600); g.fillText('9999', 560, 600);
+  g.font = '34px Calibri, Carlito, "Segoe UI", Arial, sans-serif'; g.fillText('Recogida:   Viernes   25/12/2026   a las   18:00', 70, 720);
+  g.fillText('VESTIDOS', 70, 830); g.fillText('BAJO', 70, 880); g.fillText('12,00 €', 650, 880);
+  return c;
+}
+$('selftest').addEventListener('click', () => { const c = sampleTicket(); processSource(async () => c, c.toDataURL('image/png')); });
+
+show('v-idle');
+refreshActions();
+renderList();
+startEngine();
+})();
+</script>
+</body>
+</html>
