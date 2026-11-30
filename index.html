@@ -178,10 +178,13 @@ h1 { margin: 0; font-family: var(--font-num); font-weight: 600; font-size: clamp
 pre.msg { max-height: none; }
 .list h3 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .list h3 small { font: 600 12px/1 var(--font-ui); padding: 4px 9px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); }
-.review-box { display: grid; gap: 12px; border: 1.5px solid var(--warn); border-radius: 12px; padding: 12px; background: var(--warn-soft); }
-.review-box .note { color: var(--ink); }
-.rows li.rv { display: grid; gap: 10px; padding: 14px 0; }
-.rows li.rv:first-child { padding-top: 0; }
+.rows li.it { display: grid; gap: 10px; padding: 14px 0; }
+.rows li.it:first-child { padding-top: 0; }
+.rows li.it.warn { background: var(--warn-soft); border-radius: 12px; padding: 12px; border-top: 0; margin: 6px 0; }
+.rows li.it.warn + li.it { border-top: 0; }
+.rows li.it .note { color: var(--ink); }
+.itrow { display: flex; align-items: center; gap: 10px; }
+.itrow .rvnum { flex: 1; min-width: 0; }
 .rvimg, .rowimg { display: block; width: 100%; max-width: 420px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .rowimg { flex-basis: 100%; max-width: 360px; }
 .rvnum { width: 100%; border: 1.5px solid var(--line); border-radius: 12px; padding: 8px 12px; background: var(--surface); color: var(--ink); font: 600 28px/1.2 var(--font-num); letter-spacing: .03em; font-variant-numeric: tabular-nums; }
@@ -237,7 +240,7 @@ pre.techtext { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: v
     </div>
     <input class="vh" id="cam" type="file" accept="image/*" capture="environment" tabindex="-1">
     <input class="vh" id="pick" type="file" accept="image/*" multiple tabindex="-1">
-    <p class="hint">Sujeta el móvil en vertical, con el ticket recto y bien iluminado. La cámara se queda abierta: haz todas las fotos seguidas. Se leen solas, y mientras tanto puedes ir comprobando los números que ya han salido.</p>
+    <p class="hint">Sujeta el móvil en vertical, con el ticket recto y bien iluminado. La cámara se queda abierta: haz todas las fotos seguidas. Se leen solas y cada número entra en la lista con su foto para que lo compruebes.</p>
     <p class="engine" id="engine" data-s="loading" role="status"><span class="dot"></span><span id="engine-text">Preparando el lector…</span></p>
     <p class="engine-detail" id="engine-detail" hidden></p>
   </section>
@@ -250,7 +253,7 @@ pre.techtext { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: v
         <div class="mock-row skip"><span>Teléfono</span><b>639 927 827</b><i>se ignora</i></div>
         <div class="mock-row hit"><span>Teléfono:</span><b>6•• ••• •••</b><i>cliente</i></div>
       </div>
-      <p>Haz fotos a los tickets: se leen solas, y los teléfonos van apareciendo abajo en «Por revisar» para que los compruebes mientras se leen las demás. El de la tienda no se tiene en cuenta.</p>
+      <p>Haz fotos a los tickets: se leen solas y cada teléfono entra en la lista de abajo, junto al recorte de su foto para que lo compruebes. El de la tienda no se tiene en cuenta.</p>
       <button type="button" class="link" id="selftest">Probar con un ticket de ejemplo</button>
       <p class="note" id="selftest-msg" hidden></p>
     </div>
@@ -278,12 +281,7 @@ pre.techtext { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: v
   <section class="card list" id="list-card" aria-label="Lista para enviar">
     <h2>Lista para enviar <small id="list-count"></small></h2>
     <p class="note" id="list-note" hidden></p>
-    <p class="note" id="list-empty">Aún no hay números. Cada foto leída aparecerá en «Por revisar» y, cuando la confirmes, pasará aquí.</p>
-    <div class="review-box" id="review-box" hidden>
-      <h3>Por revisar <small id="review-count"></small></h3>
-      <p class="note">Cada foto leída aparece aquí. Compara el número con el recorte, corrígelo si hace falta y pulsa «Está bien, añadir». Mientras tanto se siguen leyendo las demás fotos.</p>
-      <ul class="rows" id="review-rows"></ul>
-    </div>
+    <p class="note" id="list-empty">Aún no hay números. Cada foto que se lea entrará aquí con su recorte para que la compruebes.</p>
     <a class="btn btn-primary btn-big" id="send-next" href="#" hidden>Enviar al siguiente</a>
     <a class="link-btn" id="send-web" href="#" target="_blank" rel="noopener noreferrer" hidden>Si no se abre WhatsApp, usa el enlace web</a>
     <ul class="rows" id="list-rows"></ul>
@@ -640,30 +638,32 @@ const MENSAJE = 'Arreglos B&L\n' +
   '          También tenemos    \n' +
   '          Entrega a domicilio \n' +
   '          Consultar precios';
-const LS_LIST = 'lector.lista.v2';
+const LS_LIST = 'lector.lista.v3';
 const waWeb = d => 'https://wa.me/34' + d + '?text=' + encodeURIComponent(MENSAJE);
 const MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
 const WA_TARGET = MOBILE ? '_self' : '_blank';
 const waLink = d => MOBILE ? 'whatsapp://send?phone=34' + d + '&text=' + encodeURIComponent(MENSAJE) : waWeb(d);
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const validN = n => /^\d{9}$/.test(n) && n !== STORE_PHONE;
 function loadList() {
   try {
-    const v = JSON.parse(store.get(LS_LIST) || store.get('lector.lista.v1') || '[]');
+    const v = JSON.parse(store.get(LS_LIST) || store.get('lector.lista.v2') || '[]');
     if (!Array.isArray(v)) return [];
-    return v.filter(x => x && (x.review || /^\d{9}$/.test(x.n))).map(x => ({
-      id: x.id || newId(), n: String(x.n || '').replace(/\D/g, '').slice(0, 9), sent: !!x.sent, review: !!x.review,
+    return v.filter(x => x && typeof x === 'object').map(x => ({
+      id: x.id || newId(), n: String(x.n || '').replace(/\D/g, '').slice(0, 9), sent: !!x.sent,
       img: typeof x.img === 'string' ? x.img : null, alts: Array.isArray(x.alts) ? x.alts.filter(a => /^\d{9}$/.test(a)).slice(0, 3) : [],
-      note: typeof x.note === 'string' ? x.note : '',
+      note: typeof x.note === 'string' ? x.note : (x.review ? 'Comprueba este número con la foto.' : ''),
     }));
   } catch { return []; }
 }
 let list = loadList(), dupes = [];
+const syncers = new Map();                          // id → función que repinta el estado de su fila
 function saveList() {
   if (!store.set(LS_LIST, JSON.stringify(list))) store.set(LS_LIST, JSON.stringify(list.map(x => ({ ...x, img: null }))));   // sin espacio: se guardan sin fotos
 }
-function markSent(n) {
-  const it = list.find(x => x.n === n && !x.review);
-  if (it && !it.sent) { it.sent = true; saveList(); setTimeout(() => { renderReady(); renderHead(); }, 400); }
+function markSent(id) {
+  const it = list.find(x => x.id === id);
+  if (it && !it.sent && validN(it.n)) { it.sent = true; saveList(); setTimeout(() => { const f = syncers.get(id); if (f) f(); renderHead(); }, 400); }
 }
 function twoTap(btn, label, action) {             // sin confirm(): hay que tocar dos veces
   let armed = 0;
@@ -686,99 +686,90 @@ function renderNote() {
   el.textContent = dupes.length ? 'Ya estaban en la lista y no se han repetido: ' + [...new Set(dupes)].map(formatPhone).join(', ') + '.' : '';
 }
 function renderHead() {
-  const review = list.filter(x => x.review), ready = list.filter(x => !x.review), todo = ready.filter(x => !x.sent);
-  $('review-box').hidden = review.length === 0;
-  $('review-count').textContent = review.length === 1 ? '1 foto' : review.length + ' fotos';
-  $('list-count').textContent = todo.length ? (todo.length === 1 ? '1 por enviar' : todo.length + ' por enviar') : '';
+  const todo = list.filter(x => validN(x.n) && !x.sent), blank = list.filter(x => !validN(x.n)).length;
+  const parts = [];
+  if (todo.length) parts.push(todo.length === 1 ? '1 por enviar' : todo.length + ' por enviar');
+  if (blank) parts.push(blank === 1 ? '1 sin número' : blank + ' sin número');
+  $('list-count').textContent = parts.join(' · ');
   $('list-empty').hidden = list.length > 0;
   $('list-foot').hidden = list.length === 0;
   const next = todo[0], sn = $('send-next'), sw = $('send-web');
   sn.hidden = !next; sw.hidden = !next || WA_TARGET === '_blank';
   if (next) {
-    sn.href = waLink(next.n); sn.target = WA_TARGET; sn.rel = 'noopener noreferrer'; sn.dataset.n = next.n;
+    sn.href = waLink(next.n); sn.target = WA_TARGET; sn.rel = 'noopener noreferrer'; sn.dataset.id = next.id;
     sn.textContent = 'Enviar al siguiente: ' + formatPhone(next.n);
-    sw.href = waWeb(next.n); sw.dataset.n = next.n;
+    sw.href = waWeb(next.n); sw.dataset.id = next.id;
   }
   renderNote();
 }
-function readyRow(it) {
-  const li = document.createElement('li');
-  const top = document.createElement('div'); top.className = 'rtop';
-  const num = document.createElement('span'); num.className = 'rnum'; num.textContent = formatPhone(it.n);
-  const st = document.createElement('button'); st.type = 'button'; st.className = 'state' + (it.sent ? ' sent' : '');
-  st.textContent = it.sent ? 'Enviado' : 'Pendiente'; st.setAttribute('aria-label', 'Cambiar estado de ' + formatPhone(it.n));
-  st.addEventListener('click', () => { it.sent = !it.sent; saveList(); renderReady(); renderHead(); });
-  top.append(num, st);
-  const bt = document.createElement('div'); bt.className = 'rbtns';
-  const a = document.createElement('a'); a.className = 'btn'; a.href = waLink(it.n); a.target = WA_TARGET; a.rel = 'noopener noreferrer';
-  a.textContent = it.sent ? 'Enviar otra vez' : 'WhatsApp';
-  a.addEventListener('click', () => markSent(it.n));
-  bt.append(a);
-  if (it.img) {
-    const im = document.createElement('img'); im.className = 'rowimg'; im.src = it.img; im.alt = 'Recorte del ticket de ' + formatPhone(it.n); im.hidden = true;
-    const v = document.createElement('button'); v.type = 'button'; v.className = 'link-btn'; v.textContent = 'Ver foto';
-    v.addEventListener('click', () => { im.hidden = !im.hidden; v.textContent = im.hidden ? 'Ver foto' : 'Ocultar foto'; });
-    bt.append(v); li.append(top, bt, im);
-  } else li.append(top, bt);
-  const q = document.createElement('button'); q.type = 'button'; q.className = 'link-btn'; q.textContent = 'Quitar'; q.setAttribute('aria-label', 'Quitar ' + formatPhone(it.n));
-  q.addEventListener('click', () => { list = list.filter(x => x !== it); saveList(); renderReady(); renderHead(); });
-  bt.append(q);
-  return li;
-}
-function reviewRow(it) {
-  const li = document.createElement('li'); li.className = 'rv'; li.dataset.id = it.id;
+function itemRow(it) {                              // una foto: recorte + número editable + envío
+  const li = document.createElement('li'); li.className = 'it'; li.dataset.id = it.id;
   if (it.img) { const im = document.createElement('img'); im.className = 'rvimg'; im.src = it.img; im.alt = 'Recorte del ticket'; li.appendChild(im); }
-  if (it.note) { const p = document.createElement('p'); p.className = 'note'; p.textContent = it.note; li.appendChild(p); }
+  const top = document.createElement('div'); top.className = 'itrow';
   const inp = document.createElement('input'); inp.className = 'rvnum'; inp.type = 'text'; inp.inputMode = 'tel'; inp.autocomplete = 'off'; inp.maxLength = 11;
   inp.placeholder = '6•• ••• •••'; inp.value = formatPartial(it.n); inp.setAttribute('aria-label', 'Teléfono del cliente');
-  const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'btn btn-primary'; ok.textContent = 'Está bien, añadir';
-  const sync = () => { ok.disabled = !(it.n.length === 9 && it.n !== STORE_PHONE); };
-  inp.addEventListener('input', () => { it.n = inp.value.replace(/\D/g, '').slice(0, 9); inp.value = formatPartial(it.n); sync(); saveList(); });
-  ok.addEventListener('click', () => {
-    if (list.some(x => x !== it && !x.review && x.n === it.n)) { dupes.push(it.n); list = list.filter(x => x !== it); toast('Ese número ya estaba en la lista'); }
-    else { it.review = false; it.alts = []; it.note = ''; toast('Añadido a la lista'); }
-    saveList(); renderReview(); renderReady(); renderHead();
-  });
-  const no = document.createElement('button'); no.type = 'button'; no.className = 'link-btn'; no.textContent = 'Descartar';
-  no.addEventListener('click', () => { list = list.filter(x => x !== it); saveList(); renderReview(); renderHead(); });
-  const btns = document.createElement('div'); btns.className = 'rvbtns'; btns.append(ok, no);
-  li.append(inp);
+  const st = document.createElement('button'); st.type = 'button'; st.className = 'state';
+  top.append(inp, st); li.appendChild(top);
+  let noteEl = null;
+  if (it.note) { noteEl = document.createElement('p'); noteEl.className = 'note'; noteEl.textContent = it.note; li.appendChild(noteEl); li.classList.add('warn'); }
+  const bt = document.createElement('div'); bt.className = 'rbtns';
+  const a = document.createElement('a'); a.className = 'btn'; a.target = WA_TARGET; a.rel = 'noopener noreferrer';
+  const q = document.createElement('button'); q.type = 'button'; q.className = 'link-btn'; q.textContent = 'Quitar';
+  bt.append(a, q);
+  const sync = () => {
+    const ok = validN(it.n);
+    a.setAttribute('aria-disabled', String(!ok)); a.href = ok ? waLink(it.n) : '#';
+    a.textContent = it.sent ? 'Enviar otra vez' : 'WhatsApp';
+    st.className = 'state' + (it.sent ? ' sent' : ''); st.textContent = it.sent ? 'Enviado' : 'Pendiente';
+    st.setAttribute('aria-label', 'Cambiar estado de ' + (formatPhone(it.n) || 'este número'));
+    q.setAttribute('aria-label', 'Quitar ' + (formatPhone(it.n) || 'esta foto'));
+  };
+  const edited = () => {                            // si lo corriges, se da por comprobado
+    if (noteEl) { noteEl.remove(); noteEl = null; it.note = ''; li.classList.remove('warn'); }
+    sync(); saveList(); renderHead();
+  };
+  inp.addEventListener('input', () => { it.n = inp.value.replace(/\D/g, '').slice(0, 9); inp.value = formatPartial(it.n); it.sent = false; edited(); });
+  st.addEventListener('click', () => { it.sent = !it.sent; saveList(); sync(); renderHead(); });
+  a.addEventListener('click', e => { if (!validN(it.n)) { e.preventDefault(); return; } markSent(it.id); });
+  q.addEventListener('click', () => { list = list.filter(x => x !== it); syncers.delete(it.id); saveList(); li.remove(); renderHead(); });
   if (it.alts.length) {
     const al = document.createElement('div'); al.className = 'rvalts'; al.append('Otras lecturas:');
     for (const d of it.alts) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = formatPhone(d);
-      b.addEventListener('click', () => { it.n = d; inp.value = formatPartial(d); sync(); saveList(); });
+      b.addEventListener('click', () => { it.n = d; inp.value = formatPartial(d); it.sent = false; edited(); });
       al.appendChild(b);
     }
-    li.append(al);
+    li.insertBefore(al, bt);
   }
-  li.append(btns); sync();
+  li.appendChild(bt);
+  syncers.set(it.id, sync); sync();
   return li;
 }
-const renderReview = () => { const ul = $('review-rows'); ul.textContent = ''; for (const it of list.filter(x => x.review)) ul.appendChild(reviewRow(it)); };
-const renderReady = () => { const ul = $('list-rows'); ul.textContent = ''; for (const it of list.filter(x => !x.review)) ul.appendChild(readyRow(it)); };
-function renderList() { renderReview(); renderReady(); renderHead(); }
-
-function addReview(n, img, alts, note) {           // lectura dudosa o sin número: espera a que la revises, sin parar la cola
-  const it = { id: newId(), n, sent: false, review: true, img, alts: alts.slice(0, 3), note };
+function renderList() {
+  const ul = $('list-rows'); ul.textContent = ''; syncers.clear();
+  for (const it of list) ul.appendChild(itemRow(it));
+  renderHead();
+}
+function addItem(n, img, alts, note) {             // cada foto leída entra directa en la lista, con su recorte
+  if (n && list.some(x => x.n === n)) { dupes.push(n); renderNote(); return; }
+  const it = { id: newId(), n, sent: false, img, alts: alts.slice(0, 3), note };
   list.push(it); saveList();
-  $('review-rows').appendChild(reviewRow(it)); renderHead();   // solo se añade la fila nueva: no se pisa lo que se esté escribiendo
+  $('list-rows').appendChild(itemRow(it)); renderHead();   // solo se añade la fila nueva: no se pisa lo que se esté escribiendo
 }
 function addFromResult(res, src) {
   const sum = res.sum, m = sum.main;
   if (m) {
     const reliable = m.alts.length === 0 && (m.count >= 2 || m.conf >= 90 || (m.labeled && m.conf >= 85));
     const alts = [...new Set([...m.alts.map(a => a.digits), ...sum.others.map(o => o.digits)])].filter(d => d !== m.digits);
-    if (list.some(x => x.n === m.digits)) { dupes.push(m.digits); renderNote(); return; }       // ya está en la lista o esperando revisión
-    addReview(m.digits, thumbOf(m.crop, 420), alts, reliable ? 'Lectura fiable. Comprueba que el número coincide con el recorte.' : 'Lectura dudosa: compara con cuidado el número con el recorte.');
+    addItem(m.digits, thumbOf(m.crop, 420), alts, reliable ? '' : 'Lectura dudosa: compara el número con el recorte.');
   } else {
     const storeSeen = sum.ignored.some(e => e.match.number === STORE_PHONE);
-    addReview('', thumbOf(src, 520), [], storeSeen ? 'Solo se ha visto el teléfono de la tienda. Escribe el del cliente si lo ves.' : 'No se ha encontrado ningún teléfono. Escríbelo a mano si lo ves.');
+    addItem('', thumbOf(src, 520), [], storeSeen ? 'Solo se ha visto el teléfono de la tienda. Escribe el del cliente si lo ves.' : 'No se ha encontrado ningún teléfono. Escríbelo a mano si lo ves.');
   }
 }
-$('send-next').addEventListener('click', () => markSent($('send-next').dataset.n));
-$('send-web').addEventListener('click', () => markSent($('send-web').dataset.n));
-$('clear-sent').addEventListener('click', () => { list = list.filter(x => x.review || !x.sent); saveList(); renderList(); });
+$('send-next').addEventListener('click', () => markSent($('send-next').dataset.id));
+$('send-web').addEventListener('click', () => markSent($('send-web').dataset.id));
+$('clear-sent').addEventListener('click', () => { list = list.filter(x => !x.sent); saveList(); renderList(); });
 twoTap($('clear-all'), 'Vaciar la lista', () => { list = []; dupes = []; saveList(); renderList(); });
 $('msg-pre').textContent = MENSAJE;
 
@@ -1060,7 +1051,7 @@ async function readOne(file) {                     // 'done' | 'skip' | 'engine'
       return 'engine';
     }
     let img = null; try { img = await decodeUrl(url); } catch { /* sin vista previa */ }
-    addReview('', img ? thumbOf(img, 520) : null, [], 'No se ha podido leer esta foto. Escribe el teléfono a mano si lo ves.');
+    addItem('', img ? thumbOf(img, 520) : null, [], 'No se ha podido leer esta foto. Escribe el teléfono a mano si lo ves.');
     return 'done';
   } finally { URL.revokeObjectURL(url); }
 }
