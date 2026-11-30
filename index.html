@@ -237,7 +237,7 @@ pre.techtext { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: v
     </div>
     <input class="vh" id="cam" type="file" accept="image/*" capture="environment" tabindex="-1">
     <input class="vh" id="pick" type="file" accept="image/*" multiple tabindex="-1">
-    <p class="hint">Sujeta el móvil en vertical, con el ticket recto y bien iluminado. La cámara se queda abierta: haz todas las fotos seguidas, revisa los números después y envía los mensajes desde la lista.</p>
+    <p class="hint">Sujeta el móvil en vertical, con el ticket recto y bien iluminado. La cámara se queda abierta: haz todas las fotos seguidas. Se leen solas, y mientras tanto puedes ir comprobando los números que ya han salido.</p>
     <p class="engine" id="engine" data-s="loading" role="status"><span class="dot"></span><span id="engine-text">Preparando el lector…</span></p>
     <p class="engine-detail" id="engine-detail" hidden></p>
   </section>
@@ -250,7 +250,7 @@ pre.techtext { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: v
         <div class="mock-row skip"><span>Teléfono</span><b>639 927 827</b><i>se ignora</i></div>
         <div class="mock-row hit"><span>Teléfono:</span><b>6•• ••• •••</b><i>cliente</i></div>
       </div>
-      <p>Haz fotos a los tickets: los teléfonos de los clientes irán apareciendo solos en la lista de abajo, sin que tengas que esperar. El de la tienda no se tiene en cuenta.</p>
+      <p>Haz fotos a los tickets: se leen solas, y los teléfonos van apareciendo abajo en «Por revisar» para que los compruebes mientras se leen las demás. El de la tienda no se tiene en cuenta.</p>
       <button type="button" class="link" id="selftest">Probar con un ticket de ejemplo</button>
       <p class="note" id="selftest-msg" hidden></p>
     </div>
@@ -278,10 +278,10 @@ pre.techtext { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: v
   <section class="card list" id="list-card" aria-label="Lista para enviar">
     <h2>Lista para enviar <small id="list-count"></small></h2>
     <p class="note" id="list-note" hidden></p>
-    <p class="note" id="list-empty">Aún no hay números. Cada foto que leas aparecerá aquí.</p>
+    <p class="note" id="list-empty">Aún no hay números. Cada foto leída aparecerá en «Por revisar» y, cuando la confirmes, pasará aquí.</p>
     <div class="review-box" id="review-box" hidden>
       <h3>Por revisar <small id="review-count"></small></h3>
-      <p class="note">En estas fotos la lectura no es segura. Compara el número con el recorte, corrígelo si hace falta y pulsa «Está bien, añadir».</p>
+      <p class="note">Cada foto leída aparece aquí. Compara el número con el recorte, corrígelo si hace falta y pulsa «Está bien, añadir». Mientras tanto se siguen leyendo las demás fotos.</p>
       <ul class="rows" id="review-rows"></ul>
     </div>
     <a class="btn btn-primary btn-big" id="send-next" href="#" hidden>Enviar al siguiente</a>
@@ -759,11 +759,6 @@ const renderReview = () => { const ul = $('review-rows'); ul.textContent = ''; f
 const renderReady = () => { const ul = $('list-rows'); ul.textContent = ''; for (const it of list.filter(x => !x.review)) ul.appendChild(readyRow(it)); };
 function renderList() { renderReview(); renderReady(); renderHead(); }
 
-function addReady(n, img) {                        // lectura segura: entra directa en la lista
-  if (list.some(x => !x.review && x.n === n)) { dupes.push(n); renderNote(); return; }
-  list.push({ id: newId(), n, sent: false, review: false, img, alts: [], note: '' });
-  saveList(); renderReady(); renderHead();
-}
 function addReview(n, img, alts, note) {           // lectura dudosa o sin número: espera a que la revises, sin parar la cola
   const it = { id: newId(), n, sent: false, review: true, img, alts: alts.slice(0, 3), note };
   list.push(it); saveList();
@@ -774,8 +769,8 @@ function addFromResult(res, src) {
   if (m) {
     const reliable = m.alts.length === 0 && (m.count >= 2 || m.conf >= 90 || (m.labeled && m.conf >= 85));
     const alts = [...new Set([...m.alts.map(a => a.digits), ...sum.others.map(o => o.digits)])].filter(d => d !== m.digits);
-    if (reliable) addReady(m.digits, thumbOf(m.crop, 360));
-    else addReview(m.digits, thumbOf(m.crop, 420), alts, 'Lectura dudosa: compara el número con el recorte.');
+    if (list.some(x => x.n === m.digits)) { dupes.push(m.digits); renderNote(); return; }       // ya está en la lista o esperando revisión
+    addReview(m.digits, thumbOf(m.crop, 420), alts, reliable ? 'Lectura fiable. Comprueba que el número coincide con el recorte.' : 'Lectura dudosa: compara con cuidado el número con el recorte.');
   } else {
     const storeSeen = sum.ignored.some(e => e.match.number === STORE_PHONE);
     addReview('', thumbOf(src, 520), [], storeSeen ? 'Solo se ha visto el teléfono de la tienda. Escribe el del cliente si lo ves.' : 'No se ha encontrado ningún teléfono. Escríbelo a mano si lo ves.');
