@@ -173,6 +173,9 @@ h1 { margin: 0; font-family: var(--font-num); font-weight: 600; font-size: clamp
 .state { all: unset; cursor: pointer; font: 600 12px/1 var(--font-ui); padding: 5px 10px; border-radius: 99px; background: var(--line); color: var(--ink-2); }
 .state.sent { background: var(--ok-soft); color: var(--ok); }
 .rows .btn { min-height: 42px; padding: 0 14px; font-size: 14px; }
+#result:has(#v-idle:not([hidden])) { display: none; }
+.sent .rows li.it { padding: 10px 0; }
+.sent .rvimg { max-width: 220px; }
 .list-foot { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .state:focus-visible, .link-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 pre.msg { max-height: none; }
@@ -240,23 +243,13 @@ pre.techtext { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: v
     </div>
     <input class="vh" id="cam" type="file" accept="image/*" capture="environment" tabindex="-1">
     <input class="vh" id="pick" type="file" accept="image/*" multiple tabindex="-1">
-    <p class="hint">Sujeta el móvil en vertical, con el ticket recto y bien iluminado. La cámara se queda abierta: haz todas las fotos seguidas. Se leen solas y cada número entra en la lista con su foto para que lo compruebes.</p>
     <p class="engine" id="engine" data-s="loading" role="status"><span class="dot"></span><span id="engine-text">Preparando el lector…</span></p>
     <p class="engine-detail" id="engine-detail" hidden></p>
   </section>
 
   <section class="card result" id="result" aria-live="polite" aria-label="Resultado">
     <!-- Estado inicial -->
-    <div class="idle" id="v-idle">
-      <div class="mock" aria-hidden="true">
-        <div class="mock-row"><span>Tienda</span><b>ARREGLOS B &amp; L</b><i></i></div>
-        <div class="mock-row skip"><span>Teléfono</span><b>639 927 827</b><i>se ignora</i></div>
-        <div class="mock-row hit"><span>Teléfono:</span><b>6•• ••• •••</b><i>cliente</i></div>
-      </div>
-      <p>Haz fotos a los tickets: se leen solas y cada teléfono entra en la lista de abajo, junto al recorte de su foto para que lo compruebes. El de la tienda no se tiene en cuenta.</p>
-      <button type="button" class="link" id="selftest">Probar con un ticket de ejemplo</button>
-      <p class="note" id="selftest-msg" hidden></p>
-    </div>
+    <div id="v-idle" hidden></div>
 
     <!-- Leyendo -->
     <div id="v-busy" hidden>
@@ -286,27 +279,15 @@ pre.techtext { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: v
     <a class="link-btn" id="send-web" href="#" target="_blank" rel="noopener noreferrer" hidden>Si no se abre WhatsApp, usa el enlace web</a>
     <ul class="rows" id="list-rows"></ul>
     <div class="list-foot" id="list-foot" hidden>
-      <button type="button" class="link-btn" id="clear-sent">Quitar los enviados</button>
       <button type="button" class="link-btn" id="clear-all">Vaciar la lista</button>
     </div>
-    <p class="note">WhatsApp se abre con el mensaje ya escrito y tú solo pulsas enviar en cada chat. La página marca «Enviado» al tocar el botón; si al final no lo envías, toca la etiqueta para volver a «Pendiente».</p>
-    <details class="tech"><summary>Ver el mensaje que se envía</summary><pre class="techtext msg" id="msg-pre"></pre></details>
-    <details class="tech" id="tech-box" hidden><summary>Detalles de la última lectura</summary><pre class="techtext" id="tech"></pre></details>
   </section>
 
-  <details class="card settings" id="settings">
-    <summary>Números que se ignoran</summary>
-    <div class="settings-body">
-      <p>El teléfono de la tienda se ignora siempre. Si en los tickets sale algún otro número que no es de un cliente, añádelo aquí.</p>
-      <ul class="chips" id="ign-list"></ul>
-      <form class="inline" id="ign-form" novalidate>
-        <label class="sr" for="ign-in">Número a ignorar</label>
-        <input id="ign-in" type="text" inputmode="tel" autocomplete="off" placeholder="9 dígitos" maxlength="11">
-        <button type="submit" class="btn">Añadir</button>
-      </form>
-      <p id="ign-msg" role="status"></p>
-    </div>
-  </details>
+  <section class="card list sent" id="sent-card" aria-label="Ya enviados" hidden>
+    <h2>Ya enviados <small id="sent-count"></small></h2>
+    <ul class="rows" id="sent-rows"></ul>
+    <div class="list-foot"><button type="button" class="link-btn" id="clear-sent">Quitar los enviados</button></div>
+  </section>
 </main>
 <div class="camera" id="camera" hidden role="dialog" aria-modal="true" aria-label="Cámara">
   <video id="cam-video" autoplay playsinline muted></video>
@@ -596,7 +577,7 @@ let extraIgnored = loadExtraIgnored();
 const ignoredList = () => [STORE_PHONE, ...extraIgnored];
 
 /* ---------- DOM ---------- */
-const $ = id => document.getElementById(id);
+const $ = id => document.getElementById(id) || document.createElement('div');   // si falta un elemento, no pasa nada
 const views = ['v-idle', 'v-busy', 'v-error'];
 function show(id) { for (const v of views) { const el = $(v); el.hidden = v !== id; } }
 let toastTimer = 0;
@@ -663,7 +644,7 @@ function saveList() {
 }
 function markSent(id) {
   const it = list.find(x => x.id === id);
-  if (it && !it.sent && validN(it.n)) { it.sent = true; saveList(); setTimeout(() => { const f = syncers.get(id); if (f) f(); renderHead(); }, 400); }
+  if (it && !it.sent && validN(it.n)) { it.sent = true; saveList(); setTimeout(() => { const f = syncers.get(id); if (f) f(); const row = document.querySelector('li.it[data-id="' + id + '"]'); if (row && row._place) row._place(); renderHead(); }, 400); }
 }
 function twoTap(btn, label, action) {             // sin confirm(): hay que tocar dos veces
   let armed = 0;
@@ -692,6 +673,8 @@ function renderHead() {
   if (blank) parts.push(blank === 1 ? '1 sin número' : blank + ' sin número');
   $('list-count').textContent = parts.join(' · ');
   $('list-empty').hidden = list.length > 0;
+  const nSent = list.filter(x => x.sent).length;
+  $('sent-card').hidden = nSent === 0; $('sent-count').textContent = nSent ? String(nSent) : '';
   $('list-foot').hidden = list.length === 0;
   const next = todo[0], sn = $('send-next'), sw = $('send-web');
   sn.hidden = !next; sw.hidden = !next || WA_TARGET === '_blank';
@@ -726,10 +709,10 @@ function itemRow(it) {                              // una foto: recorte + núme
   };
   const edited = () => {                            // si lo corriges, se da por comprobado
     if (noteEl) { noteEl.remove(); noteEl = null; it.note = ''; li.classList.remove('warn'); }
-    sync(); saveList(); renderHead();
+    sync(); saveList(); li._place(); renderHead();
   };
   inp.addEventListener('input', () => { it.n = inp.value.replace(/\D/g, '').slice(0, 9); inp.value = formatPartial(it.n); it.sent = false; edited(); });
-  st.addEventListener('click', () => { it.sent = !it.sent; saveList(); sync(); renderHead(); });
+  st.addEventListener('click', () => { it.sent = !it.sent; saveList(); sync(); li._place(); renderHead(); });
   a.addEventListener('click', e => { if (!validN(it.n)) { e.preventDefault(); return; } markSent(it.id); });
   q.addEventListener('click', () => { list = list.filter(x => x !== it); syncers.delete(it.id); saveList(); li.remove(); renderHead(); });
   if (it.alts.length) {
@@ -743,18 +726,19 @@ function itemRow(it) {                              // una foto: recorte + núme
   }
   li.appendChild(bt);
   syncers.set(it.id, sync); sync();
+  li._place = () => { const ul = $(it.sent ? 'sent-rows' : 'list-rows'); if (li.parentNode !== ul) ul.appendChild(li); };
   return li;
 }
 function renderList() {
-  const ul = $('list-rows'); ul.textContent = ''; syncers.clear();
-  for (const it of list) ul.appendChild(itemRow(it));
+  $('list-rows').textContent = ''; $('sent-rows').textContent = ''; syncers.clear();
+  for (const it of list) { const r = itemRow(it); r._place(); }
   renderHead();
 }
 function addItem(n, img, alts, note) {             // cada foto leída entra directa en la lista, con su recorte
   if (n && list.some(x => x.n === n)) { dupes.push(n); renderNote(); return; }
   const it = { id: newId(), n, sent: false, img, alts: alts.slice(0, 3), note };
   list.push(it); saveList();
-  $('list-rows').appendChild(itemRow(it)); renderHead();   // solo se añade la fila nueva: no se pisa lo que se esté escribiendo
+  itemRow(it)._place(); renderHead();   // solo se añade la fila nueva: no se pisa lo que se esté escribiendo
 }
 function addFromResult(res, src) {
   const sum = res.sum, m = sum.main;
