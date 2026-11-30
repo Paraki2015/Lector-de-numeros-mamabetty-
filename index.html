@@ -187,7 +187,7 @@ details.settings { display: block; }
 .inline input { min-width: 0; border: 1.5px solid var(--line); border-radius: 12px; padding: 0 14px; min-height: 48px; background: var(--bg); color: var(--ink); font: 500 17px var(--font-num); font-variant-numeric: tabular-nums; }
 pre.techtext { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; color: var(--ink-2); }
 
-.camera { position: fixed; inset: 0; z-index: 30; background: #000; display: grid; grid-template-rows: 1fr auto; color: #fff; }
+.camera { position: fixed; top: 0; left: 0; right: 0; height: 100vh; height: 100dvh; z-index: 30; background: #000; display: grid; grid-template-rows: minmax(0, 1fr) auto; color: #fff; overflow: hidden; }
 .camera video { width: 100%; height: 100%; object-fit: contain; background: #000; min-height: 0; }
 .cam-top { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; gap: 12px;
   padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px)); background: linear-gradient(#000a, transparent); }
@@ -1076,6 +1076,12 @@ $('err-retry').addEventListener('click', () => {
 const cam = $('cam'), pick = $('pick');
 /* Cámara en directo: se queda abierta y cada disparo entra en la cola de lectura */
 let camStream = null, camShots = 0;
+function fitCamera() {                              // en iPhone la altura "100vh" incluye las barras del navegador: se mide la parte visible
+  const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+  $('camera').style.height = Math.round(h) + 'px';
+}
+window.addEventListener('resize', () => { if (!$('camera').hidden) fitCamera(); });
+if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (!$('camera').hidden) fitCamera(); });
 async function openCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { cam.click(); return; }
   try {
@@ -1084,7 +1090,7 @@ async function openCamera() {
   const v = $('cam-video'); v.srcObject = camStream;
   try { await v.play(); } catch { /* autoplay */ }
   camShots = 0; $('cam-count').textContent = '0 fotos hechas';
-  $('camera').hidden = false; document.body.style.overflow = 'hidden';
+  $('camera').hidden = false; document.body.style.overflow = 'hidden'; fitCamera();
 }
 function closeCamera() {
   if (camStream) camStream.getTracks().forEach(t => t.stop());
